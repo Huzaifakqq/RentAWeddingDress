@@ -451,6 +451,8 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
       case 5:
         return Colors.blue;
       case 6:
+      case 8:
+      case 9:
         return Colors.purple;
       case 7:
         return Colors.green;
@@ -478,6 +480,10 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
         return "Active";
       case 6:
         return "Return Requested";
+      case 8:
+        return "Return Picked";
+      case 9:
+        return "Return at Shop";
       case 7:
         return "Completed";
       default:
@@ -626,6 +632,40 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
           }
           break;
 
+        // ✅ Return in progress (rider collects it back to the shop)
+        case 6:
+          buttons.add(
+            Expanded(
+              child: Text(
+                "Waiting for rider to collect the return",
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+            ),
+          );
+          break;
+
+        case 8:
+          buttons.add(
+            Expanded(
+              child: Text(
+                "Rider collected the dress — returning to shop",
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+            ),
+          );
+          break;
+
+        case 9:
+          buttons.add(
+            Expanded(
+              child: Text(
+                "Return at shop — awaiting owner confirmation",
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+            ),
+          );
+          break;
+
         case 7:
           var ratingValue = booking["Rating"];
 
@@ -709,6 +749,24 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
           break;
 
         case 6:
+          buttons.add(
+            actionButton("Confirm Return", () => updateStatus(bookingId, 7)),
+          );
+          break;
+
+        // ✅ Rider picked the return up — wait until it reaches the shop
+        case 8:
+          buttons.add(
+            Expanded(
+              child: Text(
+                "Rider picked up — awaiting delivery to shop",
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+            ),
+          );
+          break;
+
+        case 9:
           buttons.add(
             actionButton("Confirm Return", () => updateStatus(bookingId, 7)),
           );

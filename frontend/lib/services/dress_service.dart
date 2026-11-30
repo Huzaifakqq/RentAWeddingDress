@@ -239,4 +239,57 @@ class DressService {
       return null;
     }
   }
+
+  // ✅ EDIT LISTING — update core fields + images/occasions
+  // → { "Message": ... } on success, { "Error": ... } on failure
+  static Future<Map<String, dynamic>?> updateDress(
+    Map<String, dynamic> data,
+  ) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${Config.baseUrl}/dresses/update"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode(data),
+      );
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return {"Error": _serverMessage(response.body, "Update failed")};
+    } catch (e) {
+      return {"Error": e.toString()};
+    }
+  }
+
+  // ✅ DELETE LISTING — backend blocks dresses with rental history
+  static Future<Map<String, dynamic>?> deleteDress(
+    int dressId,
+    int userId,
+  ) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${Config.baseUrl}/dresses/delete"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({"DressId": dressId, "UserId": userId}),
+      );
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return {"Error": _serverMessage(response.body, "Delete failed")};
+    } catch (e) {
+      return {"Error": e.toString()};
+    }
+  }
+
+  // Web API error body: {"Message": "..."} (sometimes wrapped as Message[])
+  static String _serverMessage(String body, String fallback) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded["Message"] != null) {
+        return decoded["Message"].toString();
+      }
+    } catch (_) {}
+    return body.isEmpty ? fallback : body;
+  }
 }

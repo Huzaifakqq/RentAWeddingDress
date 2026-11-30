@@ -59,6 +59,13 @@ class DressDetailsModel {
   final double averageRating;
   final List<ReviewModel> reviews;
 
+  // ✅ Edit-form support (numeric age + dropdown IDs)
+  final int categoryId;
+  final int subCategoryId;
+  final int ageYears;
+  final int ageMonths;
+  final int ageDays;
+
   DressDetailsModel({
     required this.id,
     required this.ownerId,
@@ -76,6 +83,11 @@ class DressDetailsModel {
     required this.sizeStocks,
     required this.averageRating,
     required this.reviews,
+    this.categoryId = 0,
+    this.subCategoryId = 0,
+    this.ageYears = 0,
+    this.ageMonths = 0,
+    this.ageDays = 0,
   });
 
   factory DressDetailsModel.fromJson(Map<String, dynamic> json) {
@@ -100,6 +112,11 @@ class DressDetailsModel {
       reviews: (json['Reviews'] as List)
           .map((e) => ReviewModel.fromJson(e))
           .toList(),
+      categoryId: json['CategoryId'] ?? 0,
+      subCategoryId: json['SubCategoryId'] ?? 0,
+      ageYears: json['AgeYears'] ?? 0,
+      ageMonths: json['AgeMonths'] ?? 0,
+      ageDays: json['AgeDays'] ?? 0,
     );
   }
 }

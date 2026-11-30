@@ -98,6 +98,57 @@ class RiderService {
     });
   }
 
+  // ✅ GET return pickups near the rider (customer → shop leg, status 6)
+  // → { "Success": true, "Orders": [ ... ] }
+  static Future<Map<String, dynamic>> getReturns({
+    required double lat,
+    required double lng,
+    double radiusKm = 25,
+  }) async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+          "$baseUrl/bookings/rider/returns"
+          "?lat=$lat&lng=$lng&radiusKm=$radiusKm",
+        ),
+      );
+
+      if (response.statusCode == 200) {
+        return {"Success": true, "Orders": jsonDecode(response.body)};
+      }
+
+      return {
+        "Success": false,
+        "Message": _errorMessage(response, "Could not load returns"),
+      };
+    } catch (e) {
+      print("Rider returns Exception: $e");
+      return {"Success": false, "Message": "Cannot reach server."};
+    }
+  }
+
+  // ✅ POST pick a return up from the customer (6 → 8)
+  static Future<Map<String, dynamic>> pickReturn(
+    int bookingId,
+    int riderId,
+  ) async {
+    return _post("rider/returns/pick", {
+      "BookingId": bookingId,
+      "RiderId": riderId,
+    });
+  }
+
+  // ✅ POST deliver a return back to the shop (8 → 9)
+  static Future<Map<String, dynamic>> deliverReturn(
+    int bookingId,
+    int riderId,
+  ) async {
+    return _post("rider/returns/deliver", {
+      "BookingId": bookingId,
+      "RiderId": riderId,
+    });
+  }
+
   static Future<Map<String, dynamic>> _post(
     String path,
     Map<String, dynamic> body,

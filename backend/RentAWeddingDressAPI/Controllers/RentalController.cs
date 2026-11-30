@@ -166,6 +166,13 @@ namespace RentAWeddingDressAPI.Controllers
                     break;
 
                 case 6: // Return Requested
+                    // Owner can confirm directly (no rider) OR after the
+                    // rider finished the return trip (9 → 7)
+                    if (newStatus == 7)
+                        isValid = true;
+                    break;
+
+                case 9: // Return delivered to shop by rider
                     if (newStatus == 7)
                         isValid = true;
                     break;

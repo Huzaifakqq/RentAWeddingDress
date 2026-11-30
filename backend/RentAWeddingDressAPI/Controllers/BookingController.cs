@@ -512,7 +512,8 @@ namespace RentAWeddingDressAPI.Controllers
 
             var result = ProjectRiderOrders(db.BookingRequests
                     .Where(b => b.Rider_id == riderId &&
-                                (b.Status == 1 || b.Status == 4 || b.Status == 5)))
+                                (b.Status == 1 || b.Status == 4 || b.Status == 5 ||
+                                 b.Status == 8 || b.Status == 9)))
                 .ToList()
                 .OrderBy(r => r.StartDate)
                 .Select(r =>
@@ -608,6 +609,113 @@ namespace RentAWeddingDressAPI.Controllers
                 Message = action == "picked"
                     ? "Marked as picked from shop."
                     : "Marked as delivered to customer.",
+                Status = booking.Status
+            });
+        }
+
+        // ══════════════════════════════════════════════════════════
+        //  ✅ RIDER RETURN TRIPS — customer → shop on the ending date
+        //     6 = customer requested return (open for any nearby rider)
+        //     8 = rider picked the dress up from the customer
+        //     9 = rider delivered the dress back to the shop
+        //     7 = owner confirmed the return (unchanged)
+        // ══════════════════════════════════════════════════════════
+
+        // ✅ RIDER: return pickups waiting near the rider
+        // GET api/bookings/rider/returns?lat=..&lng=..&radiusKm=25
+        [HttpGet]
+        [Route("rider/returns")]
+        public IHttpActionResult RiderReturns(double lat, double lng, double radiusKm = 25)
+        {
+            var now = DateTime.Now;
+
+            // Customer tapped "Return Dress" — nobody picked it up yet
+            var raw = ProjectRiderOrders(db.BookingRequests
+                    .Where(b => b.Status == 6))
+                .ToList();
+
+            // ✅ Radius check against the CUSTOMER address (the pickup point)
+            double latDelta = radiusKm / 111.0;
+            double lngDelta = radiusKm / (111.0 * Math.Cos(lat * Math.PI / 180.0));
+
+            var result = raw
+                .Where(r => r.DeliveryLat.HasValue && r.DeliveryLng.HasValue &&
+                            (double)r.DeliveryLat.Value >= lat - latDelta &&
+                            (double)r.DeliveryLat.Value <= lat + latDelta &&
+                            (double)r.DeliveryLng.Value >= lng - lngDelta &&
+                            (double)r.DeliveryLng.Value <= lng + lngDelta)
+                .OrderBy(r => r.EndDate)
+                .Select(r =>
+                {
+                    r.HoursUntil = (r.EndDate - now).TotalHours;
+                    return r;
+                })
+                .ToList();
+
+            return Ok(result);
+        }
+
+        // ✅ RIDER: pick the dress up from the customer (6 → 8)
+        // POST api/bookings/rider/returns/pick  { BookingId, RiderId }
+        [HttpPost]
+        [Route("rider/returns/pick")]
+        public IHttpActionResult RiderReturnPick(RiderActionDTO model)
+        {
+            if (model == null)
+                return BadRequest("Invalid data.");
+
+            var rider = db.Users.Find(model.RiderId);
+            if (rider == null ||
+                (string.IsNullOrWhiteSpace(rider.Role) ? "customer" : rider.Role).ToLower() != "rider")
+                return BadRequest("Only rider accounts can collect returns.");
+
+            var booking = db.BookingRequests
+                .FirstOrDefault(b => b.BR_id == model.BookingId);
+
+            if (booking == null)
+                return NotFound();
+
+            if (booking.Status != 6)
+                return BadRequest("Return is no longer available.");
+
+            booking.Status = 8; // Picked up from customer
+            booking.Rider_id = model.RiderId;
+            db.SaveChanges();
+
+            return Ok(new
+            {
+                Message = "Return picked up from customer.",
+                Status = booking.Status
+            });
+        }
+
+        // ✅ RIDER: deliver the dress back to the shop (8 → 9)
+        // POST api/bookings/rider/returns/deliver  { BookingId, RiderId }
+        [HttpPost]
+        [Route("rider/returns/deliver")]
+        public IHttpActionResult RiderReturnDeliver(RiderActionDTO model)
+        {
+            if (model == null)
+                return BadRequest("Invalid data.");
+
+            var booking = db.BookingRequests
+                .FirstOrDefault(b => b.BR_id == model.BookingId);
+
+            if (booking == null)
+                return NotFound();
+
+            if (booking.Status != 8)
+                return BadRequest("Return must be picked up first.");
+
+            if (booking.Rider_id != model.RiderId)
+                return BadRequest("This return is not assigned to you.");
+
+            booking.Status = 9; // Back at the shop
+            db.SaveChanges();
+
+            return Ok(new
+            {
+                Message = "Return delivered to shop. Waiting for owner confirmation.",
                 Status = booking.Status
             });
         }

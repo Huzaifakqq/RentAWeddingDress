@@ -10,7 +10,7 @@ import '../services/rider_service.dart';
 import 'login_screen.dart';
 
 // ══════════════════════════════════════════════════════════
-//  ✅ RIDER APP — Available orders | My Deliveries | Profile
+//  ✅ RIDER APP — Available | My Deliveries | Returns | Profile
 // ══════════════════════════════════════════════════════════
 class RiderHomeScreen extends StatefulWidget {
   const RiderHomeScreen({super.key});
@@ -31,6 +31,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   List<dynamic> _mine = [];
   bool _loadingMine = false;
   String _mineError = "";
+
+  // Return Pickups tab (customer → shop leg)
+  List<dynamic> _returns = [];
+  bool _loadingReturns = false;
+  String _returnsError = "";
 
   // GPS
   double? _riderLat;
@@ -87,6 +92,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       _riderLng = pos.longitude;
 
       await _loadAvailable();
+      await _loadReturns();
     } catch (e) {
       _setAvailableError("Location error: $e");
     } finally {
@@ -151,6 +157,32 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     });
   }
 
+  // ✅ Return pickups near the rider (customer → shop leg)
+  Future<void> _loadReturns() async {
+    if (_riderLat == null || _riderLng == null) return;
+
+    setState(() {
+      _loadingReturns = true;
+      _returnsError = "";
+    });
+
+    final result = await RiderService.getReturns(
+      lat: _riderLat!,
+      lng: _riderLng!,
+      radiusKm: _radiusKm,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _loadingReturns = false;
+      if (result["Success"] == true) {
+        _returns = result["Orders"];
+      } else {
+        _returnsError = result["Message"] ?? "Could not load returns";
+      }
+    });
+  }
+
   // ─────────────────────────────  Actions  ─────────────────────────
 
   Future<void> _accept(int bookingId) async {
@@ -174,6 +206,34 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     if (result["Success"] == true) {
       await _loadMyDeliveries();
       await _loadAvailable();
+    }
+  }
+
+  // ✅ Pick a return up from the customer (status 6 → 8)
+  Future<void> _pickReturn(int bookingId) async {
+    final result = await RiderService.pickReturn(
+      bookingId,
+      UserSession.userId!,
+    );
+
+    _showMessage(result["Message"] ?? "Done");
+    if (result["Success"] == true) {
+      await _loadReturns();
+      await _loadMyDeliveries();
+    }
+  }
+
+  // ✅ Deliver a return back to the shop (status 8 → 9)
+  Future<void> _deliverReturn(int bookingId) async {
+    final result = await RiderService.deliverReturn(
+      bookingId,
+      UserSession.userId!,
+    );
+
+    _showMessage(result["Message"] ?? "Done");
+    if (result["Success"] == true) {
+      await _loadReturns();
+      await _loadMyDeliveries();
     }
   }
 
@@ -263,6 +323,12 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         return "Picked";
       case 5:
         return "Delivered";
+      case 6:
+        return "Return Needed";
+      case 8:
+        return "Return Picked";
+      case 9:
+        return "At Shop";
       default:
         return "Status $status";
     }
@@ -275,7 +341,12 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          const ["Nearby Deliveries", "My Deliveries", "Profile"][_tabIndex],
+          const [
+            "Nearby Deliveries",
+            "My Deliveries",
+            "Return Pickups",
+            "Profile",
+          ][_tabIndex],
           style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.w600,
@@ -289,6 +360,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         children: [
           _buildAvailableTab(),
           _buildMyDeliveriesTab(),
+          _buildReturnsTab(),
           _buildProfileTab(),
         ],
       ),
@@ -314,6 +386,9 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
               _loadAvailable();
             }
             if (i == 1 && !_loadingMine) _loadMyDeliveries();
+            if (i == 2 && _riderLat != null && !_loadingReturns) {
+              _loadReturns();
+            }
           },
           items: const [
             BottomNavigationBarItem(
@@ -323,6 +398,10 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
             BottomNavigationBarItem(
               icon: Icon(Icons.inventory_2_outlined),
               label: "My Deliveries",
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.assignment_return_outlined),
+              label: "Returns",
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.person_outline),
@@ -396,6 +475,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                         onSelected: (_) {
                           setState(() => _radiusKm = r);
                           _loadAvailable();
+                          _loadReturns();
                         },
                       ),
                     ),
@@ -479,7 +559,90 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     );
   }
 
-  // ─────────────────────────  TAB 3: PROFILE  ─────────────────────────
+  // ─────────────────────────  TAB 3: RETURN PICKUPS  ─────────────────────────
+
+  Widget _buildReturnsTab() {
+    return Column(
+      children: [
+        // Location strip (same look as the Available tab)
+        Container(
+          width: double.infinity,
+          color: Colors.black,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            children: [
+              const Icon(Icons.my_location, size: 16, color: Colors.white70),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _riderLat == null
+                      ? (_locating
+                          ? "Finding your location…"
+                          : "Location not set")
+                      : "Near ${_riderLat!.toStringAsFixed(4)}, "
+                          "${_riderLng!.toStringAsFixed(4)}",
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _locating ? null : _acquireLocationThenLoad,
+                icon: const Icon(Icons.refresh, size: 16, color: Colors.white),
+                label: const Text(
+                  "Refresh",
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // List
+        Expanded(
+          child: _riderLat == null
+              ? _errorBox(
+                  "Set your location to see return pickups.",
+                  _acquireLocationThenLoad,
+                )
+              : _loadingReturns
+              ? const Center(child: CircularProgressIndicator())
+              : _returnsError.isNotEmpty
+              ? _errorBox(_returnsError, _loadReturns)
+              : RefreshIndicator(
+                  onRefresh: _loadReturns,
+                  child: _returns.isEmpty
+                      ? ListView(
+                          children: const [
+                            SizedBox(height: 120),
+                            Icon(
+                              Icons.assignment_return_outlined,
+                              size: 70,
+                              color: Colors.black26,
+                            ),
+                            SizedBox(height: 12),
+                            Center(
+                              child: Text(
+                                "No return pickups in your area.\n"
+                                "They appear when customers tap \"Return Dress\".",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.black54),
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _returns.length,
+                          itemBuilder: (_, i) =>
+                              _orderCard(_returns[i], available: false, isReturn: true),
+                        ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  // ─────────────────────────  TAB 4: PROFILE  ─────────────────────────
 
   Widget _buildProfileTab() {
     return ListView(
@@ -607,7 +770,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   }
 
   // One order card — used by both Available and My Deliveries tabs
-  Widget _orderCard(dynamic order, {required bool available}) {
+  Widget _orderCard(dynamic order, {required bool available, bool isReturn = false}) {
     final int bookingId = order["BookingId"];
     final int? status = order["Status"];
     final DateTime? start = _parseDate(order["StartDate"]);
@@ -624,7 +787,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         ? null
         : (order["DeliveryLng"] as num).toDouble();
 
-    final distKm = _distanceKm(shopLat, shopLng);
+    // ✅ Returns: distance to the CUSTOMER until picked, then to the SHOP
+    final bool goingToCustomer = status == 4 || (isReturn && status == 6);
+    final distKm = goingToCustomer
+        ? _distanceKm(delLat, delLng)
+        : _distanceKm(shopLat, shopLng);
     final countdown = _countdown(start);
     final image = order["DressImage"] as String?;
 
@@ -718,7 +885,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: status == 5
+                      color: status == 5 || status == 9
                           ? Colors.green.shade50
                           : Colors.black,
                       borderRadius: BorderRadius.circular(20),
@@ -726,7 +893,9 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                     child: Text(
                       _statusLabel(status),
                       style: TextStyle(
-                        color: status == 5 ? Colors.green.shade800 : Colors.white,
+                        color: status == 5 || status == 9
+                            ? Colors.green.shade800
+                            : Colors.white,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
@@ -760,7 +929,9 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 if (distKm != null)
                   _detailRow(
                     Icons.storefront_outlined,
-                    "Shop ${distKm.toStringAsFixed(1)} km away",
+                    goingToCustomer
+                        ? "Customer ${distKm.toStringAsFixed(1)} km away"
+                        : "Shop ${distKm.toStringAsFixed(1)} km away",
                   ),
               ],
             ),
@@ -781,8 +952,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                       ),
                     ),
                     onPressed: () => _openMaps(
-                      lat: status == 4 ? delLat : shopLat,
-                      lng: status == 4 ? delLng : shopLng,
+                      lat: goingToCustomer ? delLat : shopLat,
+                      lng: goingToCustomer ? delLng : shopLng,
                       address: order["Address"] ?? "",
                     ),
                     icon: const Icon(Icons.map_outlined, size: 18),
@@ -802,6 +973,20 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                       ),
                       onPressed: () => _accept(bookingId),
                       child: const Text("Accept"),
+                    ),
+                  )
+                else if (isReturn && status == 6)
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange.shade700,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () => _pickReturn(bookingId),
+                      child: const Text("Pick Up"),
                     ),
                   )
                 else if (status == 1)
@@ -830,6 +1015,38 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                       ),
                       onPressed: () => _action(bookingId, "delivered"),
                       child: const Text("Mark Delivered"),
+                    ),
+                  )
+                else if (status == 8)
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green.shade700,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () => _deliverReturn(bookingId),
+                      child: const Text("Deliver to Shop"),
+                    ),
+                  )
+                else if (status == 9)
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        "At Shop ✓",
+                        style: TextStyle(
+                          color: Colors.green.shade800,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   )
                 else

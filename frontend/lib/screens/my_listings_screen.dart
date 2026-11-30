@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:rent_a_wedding_dress/screens/home_screen.dart';
 import 'package:rent_a_wedding_dress/screens/my_rentals_screen.dart';
 import 'package:rent_a_wedding_dress/screens/upload_dress_screen.dart';
+import 'package:rent_a_wedding_dress/screens/edit_dress_screen.dart';
 import '../models/dress_model.dart';
 import '../models/user_session.dart';
 import '../services/dress_service.dart';
@@ -371,10 +372,111 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
             ),
           ),
 
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
+
+          // ✅ EDIT / DELETE — full CRUD for the owner's listings
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => EditDressScreen(dressId: dress.id),
+                        ),
+                      ).then((_) => loadListings()); // refresh on return
+                    },
+                    icon: const Icon(Icons.edit, size: 15),
+                    label: const Text(
+                      "Edit",
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.black,
+                      side: const BorderSide(color: Colors.black),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _confirmDelete(dress),
+                    icon: const Icon(Icons.delete_outline, size: 15),
+                    label: const Text(
+                      "Delete",
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade700,
+                      side: BorderSide(color: Colors.red.shade400),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  // ✅ DELETE — confirm first; backend refuses dresses with rental history
+  Future<void> _confirmDelete(DressModel dress) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text("Delete listing?"),
+        content: Text(
+          "\"${dress.title}\" will be removed permanently.\n\n"
+          "Listings with rental history cannot be deleted.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              "Delete",
+              style: TextStyle(color: Colors.red.shade700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final result = await DressService.deleteDress(
+      dress.id,
+      UserSession.userId!,
+    );
+
+    if (!mounted) return;
+
+    if (result != null && result["Message"] != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(result["Message"])));
+      loadListings();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result?["Error"] ?? "Delete failed")),
+      );
+    }
   }
 
   Widget buildBadge(String text) {

@@ -18,6 +18,13 @@ namespace RentAWeddingDressAPI.DTOs
         public string SubCategory { get; set; }
         public string Description { get; set; }
 
+        // ✅ Edit-form support (IDs + numeric age)
+        public int CategoryId { get; set; }
+        public int SubCategoryId { get; set; }
+        public int AgeYears { get; set; }
+        public int AgeMonths { get; set; }
+        public int AgeDays { get; set; }
+
         public List<string> Images { get; set; }
         public List<string> Occasions { get; set; }
         public List<string> Sizes { get; set; }

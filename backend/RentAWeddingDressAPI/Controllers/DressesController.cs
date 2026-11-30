@@ -244,6 +244,13 @@ namespace RentAWeddingDressAPI.Controllers
                 SubCategory = dress.SubCategory.SCname,
                 Description = dress.Description,
 
+                // ✅ Edit-form support
+                CategoryId = dress.Category_id,
+                SubCategoryId = dress.SubCategory_id,
+                AgeYears = dress.AgeYears ?? 0,
+                AgeMonths = dress.AgeMonths ?? 0,
+                AgeDays = dress.AgeDays ?? 0,
+
                 Images = dress.DressImages
                                 .Select(i => i.ImgPath)
                                 .ToList(),
@@ -483,6 +490,116 @@ namespace RentAWeddingDressAPI.Controllers
                 DressId = dress.D_id
             });
         }
+
+        // ✅ EDIT LISTING — update core fields, replace images & occasions
+        // POST api/dresses/update
+        [HttpPost]
+        [Route("update")]
+        public IHttpActionResult UpdateDress(UpdateDressDTO model)
+        {
+            if (model == null)
+                return BadRequest("Invalid data.");
+
+            if (string.IsNullOrEmpty(model.Dtitle))
+                return BadRequest("Title is required.");
+
+            var dress = db.Dresses.FirstOrDefault(d => d.D_id == model.DressId);
+            if (dress == null)
+                return NotFound();
+
+            if (dress.U_id != model.UserId)
+                return BadRequest("You can only edit your own listings.");
+
+            dress.Dtitle = model.Dtitle;
+            dress.Category_id = model.CategoryId;
+            dress.SubCategory_id = model.SubCategoryId;
+            dress.Gender = model.Gender;
+            dress.Condition = model.Condition;
+            dress.AgeYears = model.AgeYears;
+            dress.AgeMonths = model.AgeMonths;
+            dress.AgeDays = model.AgeDays;
+            dress.RentPrice = model.RentPrice;
+            dress.Description = model.Description;
+
+            // ✅ Replace images (nothing references DressImages rows)
+            if (model.ImagePaths != null)
+            {
+                var oldImages = db.DressImages
+                    .Where(i => i.D_id == dress.D_id)
+                    .ToList();
+                foreach (var img in oldImages)
+                    db.DressImages.Remove(img);
+
+                foreach (var path in model.ImagePaths)
+                    db.DressImages.Add(new DressImage
+                    {
+                        D_id = dress.D_id,
+                        ImgPath = path
+                    });
+            }
+
+            // ✅ Replace occasions
+            if (model.Occasions != null)
+            {
+                var oldOccasions = db.DressOccasions
+                    .Where(o => o.D_id == dress.D_id)
+                    .ToList();
+                foreach (var o in oldOccasions)
+                    db.DressOccasions.Remove(o);
+
+                foreach (var occasion in model.Occasions)
+                    db.DressOccasions.Add(new DressOccasion
+                    {
+                        D_id = dress.D_id,
+                        Occasion = occasion
+                    });
+            }
+
+            db.SaveChanges();
+
+            return Ok(new
+            {
+                Message = "Dress updated successfully",
+                DressId = dress.D_id
+            });
+        }
+
+        // ✅ DELETE LISTING — blocked when the dress has rental history
+        // POST api/dresses/delete  { DressId, UserId }
+        [HttpPost]
+        [Route("delete")]
+        public IHttpActionResult DeleteDress(DeleteDressDTO model)
+        {
+            if (model == null)
+                return BadRequest("Invalid data.");
+
+            var dress = db.Dresses.FirstOrDefault(d => d.D_id == model.DressId);
+            if (dress == null)
+                return NotFound();
+
+            if (dress.U_id != model.UserId)
+                return BadRequest("You can only delete your own listings.");
+
+            // ✅ BookingDetail.D_id is NO ACTION — refuse instead of throwing
+            bool hasBookings = db.BookingDetails
+                .Any(bd => bd.D_id == dress.D_id);
+
+            if (hasBookings)
+                return BadRequest(
+                    "Cannot delete: this dress has rental history. " +
+                    "It stays visible in past orders.");
+
+            // DressImages / DressOccasion / DressSizes cascade on delete
+            db.Dresses.Remove(dress);
+            db.SaveChanges();
+
+            return Ok(new
+            {
+                Message = "Dress deleted successfully",
+                DressId = model.DressId
+            });
+        }
+
         [HttpGet]
         [Route("categories")]
         public IHttpActionResult GetCategories()
