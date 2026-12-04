@@ -93,7 +93,10 @@ namespace RentAWeddingDressAPI.Controllers
                     d.Size_id,
                     d.BookingRequest.StartingDate,
                     d.BookingRequest.ReturnDate,
-                    d.BookingRequest.Status
+                    d.BookingRequest.Status,
+                    CustomerId = d.BookingRequest.U_id,
+                    CustomerName = d.BookingRequest.User.Name,
+                    CustomerContact = d.BookingRequest.User.Contact
                 })
                 .ToList();
 
@@ -110,6 +113,9 @@ namespace RentAWeddingDressAPI.Controllers
                     TotalPrice = g.Sum(x => x.TotalPrice),
                     Status = g.Select(x => x.Status).FirstOrDefault() ?? 0,
                     Rating = g.Select(x => x.Rating).FirstOrDefault(r => r != null),
+                    CustomerId = g.Select(x => x.CustomerId).FirstOrDefault(),
+                    CustomerName = g.Select(x => x.CustomerName).FirstOrDefault(),
+                    CustomerContact = g.Select(x => x.CustomerContact).FirstOrDefault(),
                     SizeSummary = string.Join(", ", g.Select(x =>
                     {
                         string name = x.Size_id == null
@@ -121,6 +127,32 @@ namespace RentAWeddingDressAPI.Controllers
                 })
                 .OrderByDescending(x => x.BookingId)
                 .ToList();
+
+            // ✅ CUSTOMER RATING HISTORY — sent ONLY from this owner endpoint.
+            //    (OwnerRating/OwnerFeedback are raw-SQL columns: not in the EF model.)
+            var ratingByCustomer = db.Database.SqlQuery<CustomerRatingRow>(
+                    "SELECT U_id AS CustomerId, AVG(CAST(OwnerRating AS FLOAT)) AS AvgRating, " +
+                    "COUNT(OwnerRating) AS ReviewCount " +
+                    "FROM BookingRequest WHERE OwnerRating IS NOT NULL GROUP BY U_id")
+                .ToDictionary(r => r.CustomerId, r => new { r.AvgRating, r.ReviewCount });
+
+            var myRatingByBooking = db.Database.SqlQuery<BookingOwnerRatingRow>(
+                    "SELECT BR_id AS BookingId, OwnerRating AS Rating " +
+                    "FROM BookingRequest WHERE OwnerRating IS NOT NULL")
+                .ToDictionary(r => r.BookingId, r => r.Rating);
+
+            foreach (var b in bookings)
+            {
+                if (b.CustomerId.HasValue &&
+                    ratingByCustomer.TryGetValue(b.CustomerId.Value, out var cr))
+                {
+                    b.CustomerRating = cr.AvgRating;
+                    b.CustomerReviewCount = cr.ReviewCount;
+                }
+
+                if (myRatingByBooking.TryGetValue(b.BookingId, out var mine))
+                    b.MyOwnerRating = mine;
+            }
 
             return Ok(bookings);
         }
@@ -229,6 +261,60 @@ namespace RentAWeddingDressAPI.Controllers
             return Ok(new
             {
                 Message = "Review submitted successfully."
+            });
+        }
+
+        // ✅ 6. OWNER REVIEWS THE CUSTOMER — only after the dress is back (status 7).
+        //    The rating shows on this owner's booking cards and, as an average,
+        //    to EVERY owner who later receives a request from the same customer.
+        //    POST api/rentals/review-customer  { BookingId, OwnerId, Rating, Feedback }
+        [HttpPost]
+        [Route("review-customer")]
+        public IHttpActionResult ReviewCustomer(ReviewCustomerDTO model)
+        {
+            if (model == null)
+                return BadRequest("Invalid data.");
+
+            if (model.Rating < 1 || model.Rating > 5)
+                return BadRequest("Rating must be between 1 and 5.");
+
+            var booking = db.BookingRequests
+                .FirstOrDefault(b => b.BR_id == model.BookingId);
+
+            if (booking == null)
+                return NotFound();
+
+            if ((booking.Status ?? 0) != 7)
+                return BadRequest("Customer can be reviewed only after the dress is returned.");
+
+            // ✅ Only the owner of the booked dress may review this customer
+            bool isDressOwner = db.BookingDetails
+                .Any(bd => bd.BR_id == model.BookingId &&
+                            bd.Dress.U_id == model.OwnerId);
+
+            if (!isDressOwner)
+                return BadRequest("Only the dress owner can review this customer.");
+
+            // ✅ One review per booking (raw SQL: OwnerRating is not in the EF model)
+            int alreadyRated = db.Database.SqlQuery<int?>(
+                    "SELECT OwnerRating FROM BookingRequest WHERE BR_id = {0}",
+                    model.BookingId)
+                .FirstOrDefault() ?? 0;
+
+            if (alreadyRated > 0)
+                return BadRequest("You have already reviewed this customer.");
+
+            db.Database.ExecuteSqlCommand(
+                "UPDATE BookingRequest SET OwnerRating = {0}, OwnerFeedback = {1} " +
+                "WHERE BR_id = {2} AND OwnerRating IS NULL",
+                model.Rating,
+                model.Feedback ?? "",
+                model.BookingId);
+
+            return Ok(new
+            {
+                Message = "Customer reviewed successfully.",
+                Rating = model.Rating
             });
         }
     }

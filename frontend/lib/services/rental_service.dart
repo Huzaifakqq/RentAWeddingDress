@@ -53,4 +53,40 @@ class RentalService {
 
     return response.statusCode == 200;
   }
+
+  // ✅ OWNER REVIEWS THE CUSTOMER (after the dress is returned, status 7)
+  // → { "Message": ... } on success, { "Error": ... } on failure
+  static Future<Map<String, dynamic>?> reviewCustomer(
+    int bookingId,
+    int ownerId,
+    int rating,
+    String? feedback,
+  ) async {
+    try {
+      final response = await http.post(
+        Uri.parse("${Config.baseUrl}/rentals/review-customer"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "BookingId": bookingId,
+          "OwnerId": ownerId,
+          "Rating": rating,
+          "Feedback": feedback,
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded["Message"] != null) {
+          return {"Error": decoded["Message"]};
+        }
+      } catch (_) {}
+      return {"Error": "Request failed"};
+    } catch (e) {
+      return {"Error": e.toString()};
+    }
+  }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rent_a_wedding_dress/screens/review_screen.dart';
+import 'package:rent_a_wedding_dress/screens/rate_customer_screen.dart';
 import 'package:table_calendar/table_calendar.dart';
 import '../models/user_session.dart';
 import '../services/rental_service.dart';
@@ -570,6 +571,65 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
               ],
             ),
 
+            // ✅ OWNER ONLY — who booked + the customer's rating history
+            //    (server only fills these fields on the owner endpoint)
+            if (isOwner && booking["CustomerName"] != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.person_outline,
+                      size: 16,
+                      color: Colors.black54,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        "${booking["CustomerName"]}"
+                        " · ${booking["CustomerContact"] ?? ""}",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ),
+                    if (booking["CustomerRating"] != null)
+                      Row(
+                        children: [
+                          const Icon(Icons.star, size: 14, color: Colors.amber),
+                          const SizedBox(width: 3),
+                          Text(
+                            "${(booking["CustomerRating"] as num).toStringAsFixed(1)}"
+                            " (${booking["CustomerReviewCount"]})",
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      const Text(
+                        "No reviews yet",
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+
             const SizedBox(height: 12),
 
             buildActionButtons(
@@ -770,6 +830,52 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
           buttons.add(
             actionButton("Confirm Return", () => updateStatus(bookingId, 7)),
           );
+          break;
+
+        // ✅ Dress is back — rate the customer (visible to other owners)
+        case 7:
+          var myRating = booking["MyOwnerRating"];
+          if (myRating != null && myRating > 0) {
+            buttons.add(
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  alignment: Alignment.center,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text(
+                        "Reviewed ",
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(width: 5),
+                      const Icon(Icons.star, color: Colors.amber, size: 18),
+                      const SizedBox(width: 3),
+                      Text(
+                        "$myRating",
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          } else {
+            buttons.add(
+              actionButton("Rate Customer", () async {
+                final result = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RateCustomerScreen(bookingId: bookingId),
+                  ),
+                );
+
+                if (result == true) {
+                  loadRentals();
+                }
+              }),
+            );
+          }
           break;
       }
     }

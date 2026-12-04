@@ -113,10 +113,12 @@ CREATE TABLE BookingRequest (
     StartingDate DATETIME NOT NULL,
     ReturnDate DATETIME NOT NULL,
     NoOfDays INT NOT NULL,
-    Status INT NULL DEFAULT 0,  -- 0=Pending 1=Accepted 2=Cancelled 3=Rejected 4=Picked 5=PickupConfirmed 6=ReturnRequested 7=Completed
+    Status INT NULL DEFAULT 0,  -- 0=Pending 1=Accepted 2=Cancelled 3=Rejected 4=Picked 5=PickupConfirmed 6=ReturnRequested 7=Completed 8=ReturnPicked(rider) 9=ReturnAtShop(rider)
     CancelledDate DATETIME NULL,
     PenaltyAmount DECIMAL(10,2) NULL DEFAULT 0,
-    Rider_id INT NULL FOREIGN KEY REFERENCES Users(U_id)  -- rider who accepted the delivery
+    Rider_id INT NULL FOREIGN KEY REFERENCES Users(U_id),  -- rider who accepted the delivery / collected the return
+    OwnerRating INT NULL,      -- owner's 1-5 rating of the CUSTOMER, set after the dress is returned (status 7)
+    OwnerFeedback NVARCHAR(MAX) NULL  -- optional owner comment about the customer
 );
 GO
 

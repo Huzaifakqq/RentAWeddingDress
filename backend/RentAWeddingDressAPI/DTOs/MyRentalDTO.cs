@@ -14,6 +14,16 @@ namespace RentAWeddingDressAPI.DTOs
         public int Status { get; set; }
         public int? Rating { get; set; }
         public string SizeSummary { get; set; }
+
+        // ✅ OWNER VIEW ONLY — who booked + their rating history
+        //    (left null for the customer's own rentals endpoint so
+        //     customer ratings are only ever sent to dress owners)
+        public int? CustomerId { get; set; }
+        public string CustomerName { get; set; }
+        public string CustomerContact { get; set; }
+        public double? CustomerRating { get; set; }      // avg of all owners' ratings of this customer
+        public int CustomerReviewCount { get; set; }
+        public int? MyOwnerRating { get; set; }          // rating THIS owner gave on THIS booking
     }
 
     public class UpdateStatusDTO
@@ -28,5 +38,29 @@ namespace RentAWeddingDressAPI.DTOs
         public int DressId { get; set; }
         public int Rating { get; set; }
         public string Feedback { get; set; }
+    }
+
+    // ✅ OWNER REVIEWS THE CUSTOMER (after the dress is returned)
+    public class ReviewCustomerDTO
+    {
+        public int BookingId { get; set; }
+        public int OwnerId { get; set; }
+        public int Rating { get; set; }
+        public string Feedback { get; set; }
+    }
+
+    // ✅ Row shapes for the raw-SQL rating queries (OwnerRating lives
+    //    outside the EF model, so it is read with SqlQuery)
+    public class CustomerRatingRow
+    {
+        public int CustomerId { get; set; }
+        public double AvgRating { get; set; }
+        public int ReviewCount { get; set; }
+    }
+
+    public class BookingOwnerRatingRow
+    {
+        public int BookingId { get; set; }
+        public int Rating { get; set; }
     }
 }
