@@ -182,7 +182,7 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
               Text(
                 "Penalty: Rs.${penalty.toStringAsFixed(0)}\n"
                 "(20% of booking total — delivery within 4 days)\n"
-                "Deducted from your credit balance",
+                "Deducted from your credit, added to the owner's balance",
                 style: const TextStyle(
                   color: Colors.red,
                   fontWeight: FontWeight.bold,

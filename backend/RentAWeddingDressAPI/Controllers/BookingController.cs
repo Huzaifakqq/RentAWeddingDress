@@ -363,6 +363,26 @@ namespace RentAWeddingDressAPI.Controllers
             {
                 var user = db.Users.Find(model.UserId);
                 user.CreditBalance = (user.CreditBalance ?? 0) - penalty;
+
+                // ✅ The penalty is credited to the DRESS OWNER's balance
+                //    (one booking = one dress = one owner; split evenly only
+                //     in case a booking ever spans multiple owners)
+                var ownerIds = booking.BookingDetails
+                    .Select(bd => bd.Dress.U_id)
+                    .Distinct()
+                    .ToList();
+
+                if (ownerIds.Count > 0)
+                {
+                    decimal share = penalty / ownerIds.Count;
+
+                    foreach (var ownerId in ownerIds)
+                    {
+                        var owner = db.Users.Find(ownerId);
+                        if (owner != null)
+                            owner.CreditBalance = (owner.CreditBalance ?? 0) + share;
+                    }
+                }
             }
 
             booking.StartingDate = model.StartDate;
@@ -378,11 +398,13 @@ namespace RentAWeddingDressAPI.Controllers
                 Message = penalty > 0
                     ? "Booking rescheduled. Rs."
                       + penalty.ToString("0")
-                      + " late-reschedule charge (20%) deducted from credit."
+                      + " late-reschedule charge (20%) deducted from your credit"
+                      + " and added to the owner's balance."
                     : "Booking rescheduled.",
                 Penalty = penalty,
                 HasPenalty = hasPenalty,
-                DaysBefore = daysBeforeDelivery
+                DaysBefore = daysBeforeDelivery,
+                OwnerCredited = penalty
             });
         }
 

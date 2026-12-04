@@ -159,7 +159,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         Icons.account_balance_wallet,
                         color: (creditBalance ?? 0) < 0
                             ? Colors.red
-                            : Colors.black,
+                            : (creditBalance ?? 0) > 0
+                                ? Colors.green
+                                : Colors.black,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -189,7 +191,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                       fontWeight: FontWeight.bold,
                                       color: (creditBalance ?? 0) < 0
                                           ? Colors.red
-                                          : Colors.black,
+                                          : (creditBalance ?? 0) > 0
+                                              ? Colors.green
+                                              : Colors.black,
                                     ),
                                   ),
                           ],
@@ -201,6 +205,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             "Due — added to your next booking",
                             textAlign: TextAlign.right,
                             style: TextStyle(fontSize: 11, color: Colors.red),
+                          ),
+                        )
+                      else if (!isLoadingCredit && (creditBalance ?? 0) > 0)
+                        const Flexible(
+                          child: Text(
+                            "Available credit",
+                            textAlign: TextAlign.right,
+                            style: TextStyle(fontSize: 11, color: Colors.green),
                           ),
                         )
                       else
