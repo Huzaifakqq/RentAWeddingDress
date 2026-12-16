@@ -81,6 +81,10 @@ namespace RentAWeddingDressAPI.DTOs
         public int NoOfDays { get; set; }
         public int? Status { get; set; }
 
+        // ✅ For the multi-stop route: identifies whether two orders
+        //    belong to the SAME customer (U_id of the booking)
+        public int CustomerId { get; set; }
+
         public string CustomerName { get; set; }
         public string CustomerContact { get; set; }
         public string Address { get; set; }

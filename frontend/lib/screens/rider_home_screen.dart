@@ -269,6 +269,397 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     }
   }
 
+  // ─────────────────────  COMBINED MULTI-STOP ROUTE  ─────────────────────
+
+  // Build the rider's ordered route from active orders:
+  //   1) SHOP stops first  (status 1 = pickup, status 8 = return to shop),
+  //      ordered nearest-first from the rider's GPS
+  //   2) CUSTOMER drops last (status 4 = deliver)
+  // ✅ SAME-CUSTOMER CHECK: two drops for the same customer at the same
+  //    address are merged into ONE stop (both dresses delivered together).
+  List<_RouteStop> _buildRouteStops() {
+    final shopStops = <_RouteStop>[];
+    final dropStops = <_RouteStop>[];
+
+    for (final o in _mine) {
+      final int? status = o["Status"];
+      final int bookingId = o["BookingId"];
+      final double? shopLat =
+          o["ShopLat"] == null ? null : (o["ShopLat"] as num).toDouble();
+      final double? shopLng =
+          o["ShopLng"] == null ? null : (o["ShopLng"] as num).toDouble();
+      final double? delLat =
+          o["DeliveryLat"] == null ? null : (o["DeliveryLat"] as num).toDouble();
+      final double? delLng =
+          o["DeliveryLng"] == null ? null : (o["DeliveryLng"] as num).toDouble();
+
+      if ((status == 1 || status == 8) && shopLat != null && shopLng != null) {
+        shopStops.add(
+          _RouteStop(
+            type: _RouteStop.shop,
+            lat: shopLat,
+            lng: shopLng,
+            label: o["DressTitle"] ?? "Wedding dress",
+            sub: status == 8 ? "Return drop-off at shop" : "Pick up from shop",
+            customerKey: "",
+            bookingId: bookingId,
+          ),
+        );
+      } else if (status == 4 && delLat != null && delLng != null) {
+        dropStops.add(
+          _RouteStop(
+            type: _RouteStop.customer,
+            lat: delLat,
+            lng: delLng,
+            label: o["CustomerName"] ?? "Customer",
+            sub: o["Address"] ?? "Delivery address",
+            // key = customer + exact drop point
+            customerKey:
+                "${o["CustomerId"] ?? o["CustomerContact"] ?? o["CustomerName"]}"
+                " @ $delLat,$delLng",
+            bookingId: bookingId,
+          ),
+        );
+      }
+    }
+
+    // ✅ SAME-CUSTOMER CHECK → merge identical drops into a single stop
+    final merged = <String, _RouteStop>{};
+    final keys = <String>[];
+    for (final d in dropStops) {
+      if (merged.containsKey(d.customerKey)) {
+        merged[d.customerKey]!.bookingIds.add(d.bookingIds.first);
+      } else {
+        merged[d.customerKey] = d;
+        keys.add(d.customerKey);
+      }
+    }
+
+    // ✅ Merge shops at the SAME coordinates (same owner = one pickup stop)
+    final mergedShops = <String, _RouteStop>{};
+    final shopKeys = <String>[];
+    for (final s in shopStops) {
+      final key = "${s.lat},${s.lng}";
+      if (mergedShops.containsKey(key)) {
+        mergedShops[key]!.bookingIds.add(s.bookingIds.first);
+      } else {
+        mergedShops[key] = s;
+        shopKeys.add(key);
+      }
+    }
+
+    return [
+      ..._nearestFirst(shopKeys.map((k) => mergedShops[k]!).toList()),
+      ..._nearestFirst(keys.map((k) => merged[k]!).toList()),
+    ];
+  }
+
+  // ✅ Route stops for the Returns tab — status 6 = pick up from the customer.
+  // Once picked (8) the order moves to My Deliveries, where the shop
+  // drop-off leg already appears in _buildRouteStops().
+  List<_RouteStop> _buildReturnRouteStops() {
+    final stops = <_RouteStop>[];
+    for (final o in _returns) {
+      final int? status = o["Status"];
+      final double? delLat =
+          o["DeliveryLat"] == null ? null : (o["DeliveryLat"] as num).toDouble();
+      final double? delLng =
+          o["DeliveryLng"] == null ? null : (o["DeliveryLng"] as num).toDouble();
+      if (status == 6 && delLat != null && delLng != null) {
+        stops.add(
+          _RouteStop(
+            type: _RouteStop.customer,
+            lat: delLat,
+            lng: delLng,
+            label: o["CustomerName"] ?? "Customer",
+            sub: o["Address"] ?? "Pickup address",
+            // key = customer + exact pickup point (merges shared addresses)
+            customerKey:
+                "${o["CustomerId"] ?? o["CustomerContact"] ?? o["CustomerName"]}"
+                " @ $delLat,$delLng",
+            bookingId: o["BookingId"],
+          ),
+        );
+      }
+    }
+
+    // ✅ Merge returns from the same customer at the same address
+    final merged = <String, _RouteStop>{};
+    final keys = <String>[];
+    for (final s in stops) {
+      if (merged.containsKey(s.customerKey)) {
+        merged[s.customerKey]!.bookingIds.add(s.bookingIds.first);
+      } else {
+        merged[s.customerKey] = s;
+        keys.add(s.customerKey);
+      }
+    }
+    return _nearestFirst(keys.map((k) => merged[k]!).toList());
+  }
+
+  // ✅ SAME-CUSTOMER CHECK — message for the route card
+  // (null = not applicable, i.e. not enough orders of this kind in the route)
+  // kind: "delivery" (My Deliveries tab) or "pickup" (Returns tab)
+  String? _sameCustomerMessage(
+    int stopCount,
+    List<dynamic> orders,
+    int status,
+    String kind,
+  ) {
+    final custKeys = <String>{};
+    int orderCount = 0;
+    for (final o in orders) {
+      if (o["Status"] == status) {
+        orderCount++;
+        custKeys.add(
+          "${o["CustomerId"] ?? o["CustomerContact"] ?? o["CustomerName"]}",
+        );
+      }
+    }
+    if (orderCount < 2) return null; // check needs ≥2 orders of this kind
+    if (custKeys.length >= 2) {
+      return "👥 Different customers — $stopCount $kind "
+          "stop${stopCount == 1 ? "" : "s"}";
+    }
+    if (custKeys.length == 1) {
+      return stopCount == 1
+          ? "✅ Same customer — all $kind orders at ONE stop"
+          : "Same customer, different addresses — $stopCount stops";
+    }
+    return null;
+  }
+
+  // Greedy nearest-neighbour ordering from the rider's current GPS
+  List<_RouteStop> _nearestFirst(List<_RouteStop> stops) {
+    if (stops.length < 2 || _riderLat == null || _riderLng == null) return stops;
+
+    final remaining = List<_RouteStop>.from(stops);
+    final ordered = <_RouteStop>[];
+    double curLat = _riderLat!;
+    double curLng = _riderLng!;
+
+    while (remaining.isNotEmpty) {
+      int bestIdx = 0;
+      double best = double.infinity;
+      for (int i = 0; i < remaining.length; i++) {
+        final d = Geolocator.distanceBetween(
+          curLat,
+          curLng,
+          remaining[i].lat,
+          remaining[i].lng,
+        );
+        if (d < best) {
+          best = d;
+          bestIdx = i;
+        }
+      }
+      final stop = remaining.removeAt(bestIdx);
+      ordered.add(stop);
+      curLat = stop.lat;
+      curLng = stop.lng;
+    }
+    return ordered;
+  }
+
+  // Open the FULL ordered route in Google Maps:
+  // origin = rider GPS · waypoints = intermediate stops · destination = last stop
+  Future<void> _openRoute(List<_RouteStop> stops) async {
+    if (stops.isEmpty) {
+      _showMessage("No stops available for a route.");
+      return;
+    }
+
+    final buf = StringBuffer(
+      "https://www.google.com/maps/dir/?api=1"
+      "&travelmode=driving"
+      "&destination=${stops.last.lat},${stops.last.lng}",
+    );
+    if (_riderLat != null && _riderLng != null) {
+      buf.write("&origin=$_riderLat,$_riderLng");
+    }
+    if (stops.length > 1) {
+      final waypoints = stops
+          .sublist(0, stops.length - 1)
+          .map((s) => "${s.lat},${s.lng}")
+          .join("|");
+      buf.write("&waypoints=${Uri.encodeComponent(waypoints)}");
+    }
+
+    final uri = Uri.parse(buf.toString());
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else {
+      _showMessage("Could not open maps.");
+    }
+  }
+
+  // Combined-route card shown at the top of My Deliveries / Returns (≥2 stops)
+  // orders/status/kind: which list to run the same-customer check against
+  Widget _routeCard(
+    List<_RouteStop> stops, {
+    List<dynamic>? orders,
+    int status = 4,
+    String kind = "delivery",
+  }) {
+    final dropCount = stops.where((s) => s.type == _RouteStop.customer).length;
+    final shopCount = stops.where((s) => s.type == _RouteStop.shop).length;
+    final checkMsg = _sameCustomerMessage(
+      dropCount,
+      orders ?? _mine,
+      status,
+      kind,
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.black),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.route, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  "Combined Route · ${stops.length} stops",
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (shopCount > 0)
+                _chip(
+                  Icons.storefront_outlined,
+                  "$shopCount shop${shopCount == 1 ? "" : "s"}",
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+
+          // ✅ SAME-CUSTOMER CHECK result
+          if (checkMsg != null)
+            Text(
+              checkMsg,
+              style: checkMsg.startsWith("✅")
+                  ? TextStyle(
+                      color: Colors.green.shade700,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    )
+                  : const TextStyle(
+                      color: Colors.black54,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+            ),
+          const SizedBox(height: 8),
+
+          // Numbered itinerary
+          for (var i = 0; i < stops.length; i++) _routeStopRow(i, stops[i]),
+          const SizedBox(height: 10),
+
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.black,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => _openRoute(stops),
+              icon: const Icon(Icons.navigation_outlined, size: 18),
+              label: const Text("Open Full Route in Maps"),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _routeStopRow(int index, _RouteStop stop) {
+    final dist = _distanceKm(stop.lat, stop.lng);
+    final isShop = stop.type == _RouteStop.shop;
+    final sub = stop.sub +
+        (stop.bookingIds.length > 1
+            ? "  ·  ${stop.bookingIds.length} dresses together"
+            : "");
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: isShop ? Colors.black : Colors.green.shade700,
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              "${index + 1}",
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Icon(
+            isShop ? Icons.storefront_outlined : Icons.person_outline,
+            size: 16,
+            color: Colors.black54,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  stop.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+          if (dist != null)
+            Text(
+              "${dist.toStringAsFixed(1)} km",
+              style: const TextStyle(fontSize: 12, color: Colors.black45),
+            ),
+        ],
+      ),
+    );
+  }
+
   void logout() {
     UserSession.userId = null;
     UserSession.name = null;
@@ -551,10 +942,22 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 ),
               ],
             )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _mine.length,
-              itemBuilder: (_, i) => _orderCard(_mine[i], available: false),
+          : Builder(
+              builder: (context) {
+                final stops = _buildRouteStops();
+                final showRoute = stops.length >= 2;
+                return ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: _mine.length + (showRoute ? 1 : 0),
+                  itemBuilder: (_, i) {
+                    if (showRoute && i == 0) return _routeCard(stops);
+                    return _orderCard(
+                      _mine[showRoute ? i - 1 : i],
+                      available: false,
+                    );
+                  },
+                );
+              },
             ),
     );
   }
@@ -630,11 +1033,31 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                             ),
                           ],
                         )
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _returns.length,
-                          itemBuilder: (_, i) =>
-                              _orderCard(_returns[i], available: false, isReturn: true),
+                      : Builder(
+                          builder: (context) {
+                            final retStops = _buildReturnRouteStops();
+                            final showRoute = retStops.length >= 2;
+                            return ListView.builder(
+                              padding: const EdgeInsets.all(16),
+                              itemCount:
+                                  _returns.length + (showRoute ? 1 : 0),
+                              itemBuilder: (_, i) {
+                                if (showRoute && i == 0) {
+                                  return _routeCard(
+                                    retStops,
+                                    orders: _returns,
+                                    status: 6,
+                                    kind: "pickup",
+                                  );
+                                }
+                                return _orderCard(
+                                  _returns[showRoute ? i - 1 : i],
+                                  available: false,
+                                  isReturn: true,
+                                );
+                              },
+                            );
+                          },
                         ),
                 ),
         ),
@@ -1134,4 +1557,28 @@ class _FallbackThumb extends StatelessWidget {
       child: const Icon(Icons.checkroom, color: Colors.black26),
     );
   }
+}
+
+// ✅ One stop on the rider's combined multi-stop route
+class _RouteStop {
+  static const String shop = "shop";
+  static const String customer = "customer";
+
+  final String type;
+  final double lat;
+  final double lng;
+  final String label; // e.g. dress title or customer name
+  final String sub; // e.g. "Pick up from shop" / address
+  final String customerKey; // customer id + drop point (for merging)
+  final List<int> bookingIds; // grows when same-customer stops merge
+
+  _RouteStop({
+    required this.type,
+    required this.lat,
+    required this.lng,
+    required this.label,
+    required this.sub,
+    required this.customerKey,
+    required int bookingId,
+  }) : bookingIds = [bookingId];
 }

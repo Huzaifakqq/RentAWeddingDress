@@ -119,6 +119,10 @@ class _DressDetailsScreenState extends State<DressDetailsScreen> {
 
                           const SizedBox(height: 25),
 
+                          // ✅ WHO OWNS THIS DRESS (visible to everyone)
+                          if (dress!.ownerName.isNotEmpty)
+                            buildInfoRow("Owner:", dress!.ownerName),
+
                           buildInfoRow("Gender:", dress!.gender),
                           buildInfoRow(
                             "Occasion:",

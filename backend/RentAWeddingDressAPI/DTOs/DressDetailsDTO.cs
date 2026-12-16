@@ -8,6 +8,10 @@ namespace RentAWeddingDressAPI.DTOs
     public class DressDetailsDTO
     {
         public int OwnerId { get; set; }
+
+        // ✅ Who owns the dress — shown on details, and to renters on their booking
+        public string OwnerName { get; set; }
+        public string OwnerContact { get; set; }
         public int D_id { get; set; }
         public string Title { get; set; }
         public decimal RentPrice { get; set; }

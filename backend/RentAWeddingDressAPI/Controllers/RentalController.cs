@@ -34,7 +34,9 @@ namespace RentAWeddingDressAPI.Controllers
                         d.TotalPrice,
                         d.Rating,
                         d.Quantity,
-                        d.Size_id
+                        d.Size_id,
+                        OwnerName = d.Dress.User.Name,
+                        OwnerContact = d.Dress.User.Contact
                     })
                 })
                 .AsEnumerable()
@@ -59,6 +61,8 @@ namespace RentAWeddingDressAPI.Controllers
                 TotalPrice = x.Det.Sum(d => d.TotalPrice),
                 Status = x.Status ?? 0,
                 Rating = x.Det.Select(d => d.Rating).FirstOrDefault(r => r != null),
+                OwnerName = x.Det.Select(d => d.OwnerName).FirstOrDefault(),
+                OwnerContact = x.Det.Select(d => d.OwnerContact).FirstOrDefault(),
                 SizeSummary = string.Join(", ", x.Det.Select(d =>
                 {
                     string name = d.Size_id == null
@@ -214,6 +218,12 @@ namespace RentAWeddingDressAPI.Controllers
                 return BadRequest("Invalid status transition.");
 
             booking.Status = newStatus;
+
+            // ✅ Early return — free the remaining dates right away so other
+            //    customers can book them (no price change / no refund logic)
+            if (newStatus == 6 && DateTime.Now < booking.ReturnDate)
+                booking.ReturnDate = DateTime.Now;
+
             db.SaveChanges();
 
             return Ok("Booking status updated successfully.");

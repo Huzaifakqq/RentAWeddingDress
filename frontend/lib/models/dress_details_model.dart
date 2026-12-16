@@ -44,6 +44,10 @@ class SizeStockModel {
 class DressDetailsModel {
   final int id;
   final int ownerId;
+
+  // ✅ Owner identity — shown on the details page
+  final String ownerName;
+  final String ownerContact;
   final String title;
   final double rentPrice;
   final String gender;
@@ -69,6 +73,8 @@ class DressDetailsModel {
   DressDetailsModel({
     required this.id,
     required this.ownerId,
+    this.ownerName = "",
+    this.ownerContact = "",
     required this.title,
     required this.rentPrice,
     required this.gender,
@@ -94,6 +100,8 @@ class DressDetailsModel {
     return DressDetailsModel(
       id: json['D_id'],
       ownerId: json['OwnerId'],
+      ownerName: json['OwnerName'] ?? "",
+      ownerContact: json['OwnerContact'] ?? "",
       title: json['Title'],
       rentPrice: (json['RentPrice'] as num).toDouble(),
       gender: json['Gender'],

@@ -131,10 +131,10 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
     int dressId = booking["DressId"];
     DateTime currentStart = DateTime.parse(booking["StartDate"]);
     DateTime currentEnd = DateTime.parse(booking["EndDate"]);
-    int daysBefore = currentStart.difference(DateTime.now()).inDays;
-    bool hasPenalty = daysBefore <= 4;
     double total = ((booking["TotalPrice"] ?? 0) as num).toDouble();
-    double penalty = hasPenalty ? total * 0.2 : 0;
+    int oldDays = currentEnd.difference(currentStart).inDays + 1;
+    // ✅ Every reschedule = 40% fee on the ORIGINAL total (matches server)
+    double penalty = total * 0.4;
 
     // ✅ Load other bookings' dates for this dress (exclude this booking)
     final bookedRaw = await BookingService.getBookedDates(
@@ -163,6 +163,10 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
 
     if (newRange == null || !mounted) return;
 
+    // ✅ New bill = per-day rate × new day count (fewer days → smaller bill)
+    int newDays = newRange.end.difference(newRange.start).inDays + 1;
+    double newBill = oldDays > 0 ? total / oldDays * newDays : total;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -173,26 +177,25 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
           children: [
             Text(
               "New dates: ${newRange.start.toLocal().toString().split(' ')[0]} "
-              "- ${newRange.end.toLocal().toString().split(' ')[0]}",
+              "- ${newRange.end.toLocal().toString().split(' ')[0]}"
+              "  ($newDays day${newDays == 1 ? "" : "s"})",
             ),
             const SizedBox(height: 10),
-            Text("Days until current delivery: $daysBefore"),
+            Text(
+              "New bill: Rs.${newBill.toStringAsFixed(0)}"
+              "  (was Rs.${total.toStringAsFixed(0)} for $oldDays days)",
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 10),
-            if (hasPenalty)
-              Text(
-                "Penalty: Rs.${penalty.toStringAsFixed(0)}\n"
-                "(20% of booking total — delivery within 4 days)\n"
-                "Deducted from your credit, added to the owner's balance",
-                style: const TextStyle(
-                  color: Colors.red,
-                  fontWeight: FontWeight.bold,
-                ),
-              )
-            else
-              const Text(
-                "No penalty (5+ days before delivery)",
-                style: TextStyle(color: Colors.green),
+            Text(
+              "Reschedule fee: Rs.${penalty.toStringAsFixed(0)}\n"
+              "(40% of the original booking total)\n"
+              "Deducted from your credit, added to the owner's balance",
+              style: const TextStyle(
+                color: Colors.red,
+                fontWeight: FontWeight.bold,
               ),
+            ),
           ],
         ),
         actions: [
@@ -301,7 +304,12 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
                       const SizedBox(height: 8),
 
                       TableCalendar(
-                        firstDay: DateTime.now(),
+                        // ✅ Active rentals started in the past — keep the
+                        //    original start day selectable so the range can
+                        //    be extended from it (pre-delivery = today)
+                        firstDay: currentStart.isBefore(DateTime.now())
+                            ? currentStart
+                            : DateTime.now(),
                         lastDay: DateTime(2030),
                         focusedDay: focused.isBefore(DateTime.now())
                             ? DateTime.now()
@@ -492,6 +500,107 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
     }
   }
 
+  // ✅ OWNER EARNINGS SUMMARY — per-dress revenue from this screen's data
+  //    Earned = completed (7) · Lost = cancelled/rejected (2,3) ·
+  //    In Progress = everything else (0,1,4,5,6,8,9)
+  Widget buildEarningsSummary() {
+    double earned = 0, lost = 0, inProgress = 0;
+    final perDress = <String, double>{}; // dressTitle -> earned
+
+    for (final b in ownerBookings) {
+      final int status = b["Status"] ?? 0;
+      final double amount = ((b["TotalPrice"] ?? 0) as num).toDouble();
+
+      if (status == 7) {
+        earned += amount;
+        final String title = b["DressTitle"] ?? "Unknown dress";
+        perDress[title] = (perDress[title] ?? 0) + amount;
+      } else if (status == 2 || status == 3) {
+        lost += amount;
+      } else {
+        inProgress += amount;
+      }
+    }
+
+    if (ownerBookings.isEmpty) return const SizedBox.shrink();
+
+    final rows = perDress.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(15),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "Earnings",
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _earnStat("Earned", earned, Colors.green),
+                _earnStat("In Progress", inProgress, Colors.blue),
+                _earnStat("Lost", lost, Colors.red),
+              ],
+            ),
+            if (rows.isNotEmpty) ...[
+              const Divider(height: 25),
+              ...rows.map(
+                (e) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          e.key,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                      Text(
+                        "Rs.${e.value.toStringAsFixed(0)}",
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _earnStat(String label, double value, Color color) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            "Rs.${value.toStringAsFixed(0)}",
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w700,
+              fontSize: 15,
+            ),
+          ),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget buildBookingCard(dynamic booking, bool isOwner) {
     int status = booking["Status"];
 
@@ -570,6 +679,45 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
                 ),
               ],
             ),
+
+            // ✅ RENTER ONLY — who owns this dress (esp. while rented).
+            //    Server fills these only on the customer endpoint.
+            if (!isOwner && booking["OwnerName"] != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.storefront_outlined,
+                      size: 16,
+                      color: Colors.black54,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        "Owner: ${booking["OwnerName"]}"
+                        " · ${booking["OwnerContact"] ?? ""}",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
 
             // ✅ OWNER ONLY — who booked + the customer's rating history
             //    (server only fills these fields on the owner endpoint)
@@ -673,23 +821,22 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
           buttons.add(
             actionButton("Confirm Pickup", () => updateStatus(bookingId, 5)),
           );
+          buttons.add(const SizedBox(width: 10));
+          buttons.add(
+            actionButton("Reschedule", () => rescheduleBooking(booking)),
+          );
           break;
 
+        // ✅ Return ANY time while you have the dress (no end-date gate),
+        //    and reschedule/extend the dates while it's active (4/5)
         case 5:
-          if (!today.isBefore(endDate)) {
-            buttons.add(
-              actionButton("Return Dress", () => updateStatus(bookingId, 6)),
-            );
-          } else {
-            buttons.add(
-              Expanded(
-                child: Text(
-                  "Return on ${booking["EndDate"].split("T")[0]}",
-                  style: const TextStyle(color: Colors.black54),
-                ),
-              ),
-            );
-          }
+          buttons.add(
+            actionButton("Return Dress", () => updateStatus(bookingId, 6)),
+          );
+          buttons.add(const SizedBox(width: 10));
+          buttons.add(
+            actionButton("Reschedule", () => rescheduleBooking(booking)),
+          );
           break;
 
         // ✅ Return in progress (rider collects it back to the shop)
@@ -937,6 +1084,8 @@ class _MyRentalsScreenState extends State<MyRentalsScreen> {
                         ),
                       ),
                     ),
+
+                  if (ownerBookings.isNotEmpty) buildEarningsSummary(),
 
                   ...ownerBookings.map((b) => buildBookingCard(b, true)),
                 ],

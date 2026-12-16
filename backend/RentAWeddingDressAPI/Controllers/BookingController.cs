@@ -11,10 +11,13 @@ namespace RentAWeddingDressAPI.Controllers
     [RoutePrefix("api/bookings")]
     public class BookingController : ApiController
     {
-        // Supervisor credit system: cancel OR reschedule within the last
-        // 4 days before delivery → 20% of the booking total is deducted
-        // from the customer's credit balance (Users.CreditBalance).
+        // Supervisor credit system:
+        //  - Cancel within the last 4 days before delivery → 20% of the
+        //    booking total is deducted from the customer's credit balance.
+        //  - EVERY reschedule → 40% of the ORIGINAL booking total
+        //    (deducted from customer credit, credited to the dress owner).
         private const decimal PenaltyRate = 0.20m;
+        private const decimal ReschedulePenaltyRate = 0.40m;
         private const int PenaltyThresholdDays = 4;
 
         // ✅ RIDER: orders become visible to riders this many hours before delivery
@@ -284,7 +287,8 @@ namespace RentAWeddingDressAPI.Controllers
             });
         }
 
-        // ✅ RESCHEDULE BOOKING (anytime; penalty shown but Rs. 0 for now)
+        // ✅ RESCHEDULE BOOKING — bill recalculated for the new day count,
+        //    plus a flat 40% fee on the original total (goes to the owner)
         [HttpPost]
         [Route("reschedule")]
         public IHttpActionResult RescheduleBooking(RescheduleDTO model)
@@ -304,11 +308,16 @@ namespace RentAWeddingDressAPI.Controllers
             if (booking.U_id != model.UserId)
                 return BadRequest("This booking does not belong to you.");
 
-            if (booking.Status != 0 && booking.Status != 1)
+            // ✅ Reschedule allowed before delivery (0/1) AND while the
+            //    customer already has the dress (4/5) — extends the dates
+            if (booking.Status != 0 && booking.Status != 1 &&
+                booking.Status != 4 && booking.Status != 5)
                 return BadRequest("Cannot reschedule at this stage.");
 
             int daysBeforeDelivery = (booking.StartingDate - DateTime.Now).Days;
-            bool hasPenalty = daysBeforeDelivery <= PenaltyThresholdDays;
+
+            // ✅ EVERY reschedule costs 40% of the ORIGINAL booking total
+            //    (regardless of days remaining or rental stage).
 
             // ✅ Original booking total — the 20% charge is based on this,
             //    not on the new dates the user is switching to.
@@ -357,7 +366,10 @@ namespace RentAWeddingDressAPI.Controllers
                 item.TotalPrice = rentPerDay * newNoOfDays * qty;
             }
 
-            decimal penalty = hasPenalty ? originalTotal * PenaltyRate : 0;
+            // ✅ Bill already recalculated per line above (rentPerDay × new
+            //    days × qty) — so fewer days = smaller bill, more = larger.
+            //    Penalty is 40% of the ORIGINAL total, on top of that.
+            decimal penalty = originalTotal * ReschedulePenaltyRate;
 
             if (penalty > 0)
             {
@@ -398,11 +410,11 @@ namespace RentAWeddingDressAPI.Controllers
                 Message = penalty > 0
                     ? "Booking rescheduled. Rs."
                       + penalty.ToString("0")
-                      + " late-reschedule charge (20%) deducted from your credit"
+                      + " reschedule fee (40% of original total) deducted from your credit"
                       + " and added to the owner's balance."
                     : "Booking rescheduled.",
                 Penalty = penalty,
-                HasPenalty = hasPenalty,
+                HasPenalty = penalty > 0,
                 DaysBefore = daysBeforeDelivery,
                 OwnerCredited = penalty
             });
@@ -470,6 +482,7 @@ namespace RentAWeddingDressAPI.Controllers
                 EndDate = b.ReturnDate,
                 NoOfDays = b.NoOfDays,
                 Status = b.Status,
+                CustomerId = b.U_id,
                 CustomerName = b.User.Name,
                 CustomerContact = b.User.Contact,
                 Address = b.UserAddress.Address,

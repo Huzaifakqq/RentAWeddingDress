@@ -15,6 +15,11 @@ namespace RentAWeddingDressAPI.DTOs
         public int? Rating { get; set; }
         public string SizeSummary { get; set; }
 
+        // ✅ RENTER VIEW ONLY — who owns the dress (especially important
+        //    while the dress is rented out). Owner endpoint leaves these null.
+        public string OwnerName { get; set; }
+        public string OwnerContact { get; set; }
+
         // ✅ OWNER VIEW ONLY — who booked + their rating history
         //    (left null for the customer's own rentals endpoint so
         //     customer ratings are only ever sent to dress owners)

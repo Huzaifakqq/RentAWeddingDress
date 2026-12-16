@@ -115,7 +115,9 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
                           maxCrossAxisExtent: 220,
                           mainAxisSpacing: 12,
                           crossAxisSpacing: 12,
-                          childAspectRatio: 0.66,
+                          // Taller cells than the browse grid: this card also
+                          // carries the Edit/Delete row (was overflowing ~60px).
+                          childAspectRatio: 0.48,
                         ),
                     itemBuilder: (context, index) {
                       final dress = listings[index];
@@ -375,6 +377,9 @@ class _MyListingsScreenState extends State<MyListingsScreen> {
           const SizedBox(height: 8),
 
           // ✅ EDIT / DELETE — full CRUD for the owner's listings
+          // Spacer pins the buttons to the card bottom on any screen width
+          // instead of leaving a gap (or overflowing on small phones).
+          const Spacer(),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
             child: Row(

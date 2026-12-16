@@ -235,6 +235,8 @@ namespace RentAWeddingDressAPI.Controllers
                 RentPrice = dress.RentPrice,
                 Gender = dress.Gender,
                 OwnerId = dress.U_id,
+                OwnerName = dress.User.Name,
+                OwnerContact = dress.User.Contact,
 
                 // ✅ Show Dress Age + Condition
                 Condition = dress.Condition ?? 0,
