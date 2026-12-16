@@ -362,7 +362,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const MyRentalsScreen()),
-              );
+              ).then((_) => loadCredit()); // ✅ refresh balance after reschedule/cancel fees
             } else if (index == 4) {
               Navigator.push(
                 context,

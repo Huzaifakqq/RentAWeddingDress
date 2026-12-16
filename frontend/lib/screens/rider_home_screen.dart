@@ -244,24 +244,41 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     ).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  // Open Google Maps directions → shop (pickup) or customer (drop-off)
+  // Open Google Maps directions for ONE order — origin = rider's GPS,
+  // optional intermediate stop (waypoint), then the final destination:
+  //   delivery: rider → SHOP (dress owner) → CUSTOMER
+  //   return:   rider → CUSTOMER → SHOP
   Future<void> _openMaps({
     double? lat,
     double? lng,
+    double? viaLat,
+    double? viaLng,
     String address = "",
   }) async {
-    String url;
-    if (lat != null && lng != null) {
-      url = "https://www.google.com/maps/dir/?api=1&destination=$lat,$lng";
-    } else if (address.isNotEmpty) {
-      url =
-          "https://www.google.com/maps/dir/?api=1&destination=${Uri.encodeComponent(address)}";
-    } else {
+    if ((lat == null || lng == null) && address.isEmpty) {
       _showMessage("No location available for this order.");
       return;
     }
 
-    final uri = Uri.parse(url);
+    final buf = StringBuffer(
+      "https://www.google.com/maps/dir/?api=1&travelmode=driving",
+    );
+    // Origin = rider's current position (Maps falls back to the phone's
+    // current location if the GPS fix isn't available yet)
+    if (_riderLat != null && _riderLng != null) {
+      buf.write("&origin=$_riderLat,$_riderLng");
+    }
+    if (lat != null && lng != null) {
+      buf.write("&destination=$lat,$lng");
+    } else {
+      buf.write("&destination=${Uri.encodeComponent(address)}");
+    }
+    // Intermediate stop: dress owner's shop (delivery) / customer (return)
+    if (viaLat != null && viaLng != null) {
+      buf.write("&waypoints=${Uri.encodeComponent("$viaLat,$viaLng")}");
+    }
+
+    final uri = Uri.parse(buf.toString());
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else {
@@ -1215,8 +1232,45 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     final distKm = goingToCustomer
         ? _distanceKm(delLat, delLng)
         : _distanceKm(shopLat, shopLng);
+    // ✅ Distance row: the NEXT stop (shop for deliveries, customer for
+    //    returns until picked) — matches the first leg of the Maps route
     final countdown = _countdown(start);
     final image = order["DressImage"] as String?;
+
+    // ✅ Route legs for "Open in Maps" (origin = rider GPS, added inside
+    //    _openMaps): delivery not picked yet (status 1) → rider → SHOP →
+    //    CUSTOMER; return not picked yet (status 6) → rider → CUSTOMER →
+    //    SHOP; once the rider is already carrying it → single leg only.
+    double? viaLat, viaLng;
+    double? toLat, toLng;
+    String destAddress = "";
+
+    if (isReturn) {
+      toLat = shopLat;
+      toLng = shopLng;
+      if (status == 6) {
+        viaLat = delLat;
+        viaLng = delLng;
+        if (toLat == null || toLng == null) {
+          // no shop pin → at least route to the customer pickup
+          toLat = delLat;
+          toLng = delLng;
+          viaLat = null;
+          viaLng = null;
+          destAddress = order["Address"] ?? "";
+        }
+      }
+    } else if (status == 1) {
+      toLat = delLat;
+      toLng = delLng;
+      viaLat = shopLat;
+      viaLng = shopLng;
+      destAddress = order["Address"] ?? "";
+    } else {
+      toLat = goingToCustomer ? delLat : shopLat;
+      toLng = goingToCustomer ? delLng : shopLng;
+      if (goingToCustomer) destAddress = order["Address"] ?? "";
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -1375,9 +1429,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                       ),
                     ),
                     onPressed: () => _openMaps(
-                      lat: goingToCustomer ? delLat : shopLat,
-                      lng: goingToCustomer ? delLng : shopLng,
-                      address: order["Address"] ?? "",
+                      lat: toLat,
+                      lng: toLng,
+                      viaLat: viaLat,
+                      viaLng: viaLng,
+                      address: destAddress,
                     ),
                     icon: const Icon(Icons.map_outlined, size: 18),
                     label: const Text("Open in Maps"),
